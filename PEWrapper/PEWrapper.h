@@ -2,6 +2,7 @@
 #include <Windows.h>
 #include <winternl.h>
 #include <iostream>
+#include <algorithm>
 #include <vector>
 #include <fstream>
 

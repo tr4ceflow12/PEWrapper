@@ -10,12 +10,9 @@ PEWrapper::PEWrapper(const std::vector<char>& unmapped_pe) { //implement excepti
 
 	std::memcpy(m_pe.data(), unmapped_pe.data(), 0x1000); //copy headers over
 
-	for (int i{ 0 }; i < file_header()->NumberOfSections; ++i) {
-
-		_IMAGE_SECTION_HEADER& sec_header = section()[i];
-
+	std::for_each(section(), section() + file_header()->NumberOfSections, [&](const auto& sec_header) {
 		std::memcpy(m_pe.data() + sec_header.VirtualAddress, unmapped_pe.data() + sec_header.PointerToRawData, min(sec_header.Misc.VirtualSize, sec_header.SizeOfRawData)); //hmmm
-	}
+		});
 }
 
 std::uintptr_t PEWrapper::base() const {
@@ -56,7 +53,7 @@ std::vector<Import> PEWrapper::imports() const {
 
 		for (; oftthunk->u1.AddressOfData != NULL; ++oftthunk, ++firstthunk) {
 
-			imports.push_back({ (char*)(base() + desc->Name),  ((_IMAGE_IMPORT_BY_NAME*)(base() + oftthunk->u1.AddressOfData))->Name, &firstthunk->u1.Function });
+			imports.emplace_back((char*)(base() + desc->Name),  ((_IMAGE_IMPORT_BY_NAME*)(base() + oftthunk->u1.AddressOfData))->Name, &firstthunk->u1.Function);
 		}
 	}
 
@@ -71,7 +68,7 @@ std::vector<Section> PEWrapper::sections() const {
 
 		_IMAGE_SECTION_HEADER& sec_header = section()[i];
 
-		sections.push_back({ (char*)sec_header.Name, sec_header.VirtualAddress, sec_header.SizeOfRawData, sec_header.PointerToRawData, sec_header.Characteristics });
+		sections.emplace_back((char*)sec_header.Name, sec_header.VirtualAddress, sec_header.SizeOfRawData, sec_header.PointerToRawData, sec_header.Characteristics);
 	}
 
 	return sections;
@@ -85,7 +82,7 @@ std::vector<Exception> PEWrapper::exceptions() const {
 
 	for (; desc->BeginAddress != NULL; ++desc) {
 
-		exceptions.push_back({ desc->BeginAddress, desc->EndAddress, desc->UnwindData });
+		exceptions.emplace_back(desc->BeginAddress, desc->EndAddress, desc->UnwindData);
 	}
 
 	return exceptions;
@@ -122,10 +119,11 @@ std::vector<Debug> PEWrapper::debug() const { //vector cuz might add extended de
 
 	auto desc = (_IMAGE_DEBUG_DIRECTORY*)(base() + optional_header()->DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG].VirtualAddress);
 
-	debug.push_back({ desc->Type, desc->SizeOfData, desc->AddressOfRawData, desc->PointerToRawData, desc->TimeDateStamp });
+	debug.emplace_back(desc->Type, desc->SizeOfData, desc->AddressOfRawData, desc->PointerToRawData, desc->TimeDateStamp);
 
 	return debug;
 }
+
 
 void PEWrapper::map() { //use exceptions
 
@@ -134,15 +132,14 @@ void PEWrapper::map() { //use exceptions
 	VirtualAlloc(image_base, optional_header()->SizeOfHeaders, MEM_COMMIT, PAGE_READWRITE);
 
 	std::memcpy(image_base, m_pe.data(), optional_header()->SizeOfHeaders); //copy headers over
-		
-	for (int i{ 0 }; i < file_header()->NumberOfSections; ++i) {
 
-		_IMAGE_SECTION_HEADER& sec_header = section()[i];
+	std::for_each(section(), section() + file_header()->NumberOfSections, [&](const auto& sec_header) {
 
 		VirtualAlloc((BYTE*)image_base + sec_header.VirtualAddress, ALIGN_UP(sec_header.Misc.VirtualSize, optional_header()->SectionAlignment), MEM_COMMIT, PAGE_EXECUTE_READWRITE); //add correct protections
 
 		std::memcpy((BYTE*)image_base + sec_header.VirtualAddress, m_pe.data() + sec_header.VirtualAddress, min(sec_header.Misc.VirtualSize, sec_header.SizeOfRawData));
-	}
+
+		});
 
 	image_base_mapped = reinterpret_cast<std::uintptr_t>(image_base); //change this
 }
